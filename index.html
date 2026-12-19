@@ -1,0 +1,980 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Happy New Year 2027 ✨ С Новым Годом!</title>
+    <link
+      rel="icon"
+      type="image/svg+xml"
+      href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='14' fill='%23050712'/%3E%3Cpolygon points='32,8 22,26 42,26' fill='%23189645'/%3E%3Cpolygon points='32,18 16,38 48,38' fill='%2314853b'/%3E%3Cpolygon points='32,29 12,50 52,50' fill='%230f7332'/%3E%3Crect x='28' y='50' width='8' height='8' fill='%2373401a'/%3E%3Ccircle cx='32' cy='9' r='4' fill='%23ffd24d'/%3E%3C/svg%3E"
+    />
+    <style>
+      * {
+        margin: 0;
+        padding: 0;
+        box-sizing: border-box;
+      }
+      html,
+      body {
+        width: 100%;
+        height: 100%;
+        overflow: hidden;
+        background: #03040c;
+        color: #f8fafc;
+        font-family: Consolas, "Courier New", ui-monospace, monospace;
+      }
+      #stage {
+        display: block;
+        width: 100vw;
+        height: 100vh;
+      }
+      .hud {
+        position: fixed;
+        top: 14px;
+        left: 0;
+        right: 0;
+        display: flex;
+        flex-direction: column;
+        align-items: center;
+        gap: 4px;
+        pointer-events: none;
+        text-align: center;
+        padding: 0 12px;
+      }
+      .caption {
+        font-family: system-ui, -apple-system, sans-serif;
+        font-size: 11px;
+        font-weight: 600;
+        letter-spacing: 0.3em;
+        text-transform: uppercase;
+        color: rgba(255, 224, 140, 0.85);
+        text-shadow: 0 0 14px rgba(255, 200, 70, 0.35);
+      }
+      .scene-label {
+        font-size: 10px;
+        letter-spacing: 0.22em;
+        text-transform: uppercase;
+        color: rgba(186, 205, 255, 0.62);
+      }
+      .controls {
+        position: fixed;
+        bottom: 14px;
+        left: 50%;
+        transform: translateX(-50%);
+        display: flex;
+        align-items: center;
+        gap: 8px;
+        padding: 6px 12px;
+        border-radius: 999px;
+        background: rgba(10, 14, 28, 0.62);
+        border: 1px solid rgba(255, 220, 140, 0.2);
+        backdrop-filter: blur(8px);
+      }
+      .controls button {
+        appearance: none;
+        border: 0;
+        background: transparent;
+        color: rgba(226, 232, 240, 0.82);
+        font-family: system-ui, -apple-system, sans-serif;
+        font-size: 11px;
+        font-weight: 600;
+        letter-spacing: 0.08em;
+        padding: 4px 10px;
+        border-radius: 999px;
+        cursor: pointer;
+        transition: background 0.2s ease, color 0.2s ease;
+      }
+      .controls button:hover {
+        background: rgba(255, 214, 102, 0.16);
+        color: #fff4c2;
+      }
+      .controls button.active {
+        background: rgba(255, 214, 102, 0.24);
+        color: #ffe28a;
+      }
+      .dot {
+        width: 6px;
+        height: 6px;
+        border-radius: 50%;
+        background: rgba(148, 163, 184, 0.35);
+        cursor: pointer;
+        transition: transform 0.2s ease, background 0.2s ease;
+      }
+      .dot.active {
+        background: #ffd45c;
+        transform: scale(1.35);
+        box-shadow: 0 0 8px rgba(255, 212, 92, 0.8);
+      }
+    </style>
+  </head>
+  <body>
+    <canvas id="stage"></canvas>
+    <div class="hud">
+      <div class="caption">С Новым Годом · 2027 ✨</div>
+      <div class="scene-label" id="sceneLabel">NIGHT</div>
+    </div>
+    <div class="controls" aria-label="Animation controls">
+      <button id="playPause" type="button">Pause</button>
+      <button id="replay" type="button">Replay</button>
+      <div id="dots" style="display:flex;gap:6px;align-items:center;padding:0 4px;"></div>
+    </div>
+
+    <script>
+      // Logical scene dimensions matching newyear.py
+      const W = 360;
+      const H = 352;
+      const CX = 128;
+      const GY = 300;
+      const CHARS = " .,:;-=+*x#$%&@";
+
+      const GOLD = [1.0, 0.82, 0.3];
+      const RED = [0.9, 0.1, 0.14];
+      const WHITE = [1.0, 0.98, 0.95];
+      const COAT = [0.62, 0.05, 0.08];
+      const GREEN = [0.06, 0.52, 0.22];
+
+      const clamp = (v, lo, hi) => (v < lo ? lo : v > hi ? hi : v);
+      const smooth = (x) => {
+        const t = clamp(x, 0, 1);
+        return t * t * (3 - 2 * t);
+      };
+      const back = (x) => {
+        if (x <= 0) return 0;
+        if (x >= 1) return 1;
+        const c1 = 1.70158;
+        const c3 = c1 + 1;
+        return 1 + c3 * Math.pow(x - 1, 3) + c1 * Math.pow(x - 1, 2);
+      };
+      const hsv = (h, s, v) => {
+        const hh = ((h % 1) + 1) % 1;
+        const i = Math.floor(hh * 6);
+        const f = hh * 6 - i;
+        const p = v * (1 - s);
+        const q = v * (1 - f * s);
+        const t = v * (1 - (1 - f) * s);
+        switch (i % 6) {
+          case 0: return [v, t, p];
+          case 1: return [q, v, p];
+          case 2: return [p, v, t];
+          case 3: return [p, q, v];
+          case 4: return [t, p, v];
+          default: return [v, p, q];
+        }
+      };
+      const rgbStr = (col, a = 1) =>
+        `rgba(${Math.round(clamp(col[0], 0, 1) * 255)},${Math.round(clamp(col[1], 0, 1) * 255)},${Math.round(clamp(col[2], 0, 1) * 255)},${clamp(a, 0, 1)})`;
+
+      // Seeded RNG matching newyear.py's deterministic feel
+      const makeRng = (seed) => {
+        let a = seed >>> 0;
+        return () => {
+          a |= 0;
+          a = (a + 0x6d2b79f5) | 0;
+          let t = Math.imul(a ^ (a >>> 15), 1 | a);
+          t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
+          return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+        };
+      };
+      const rng = makeRng(11);
+      const gauss = () =>
+        Math.sqrt(-2 * Math.log(Math.max(1e-6, rng()))) * Math.cos(2 * Math.PI * rng());
+
+      const STARS = Array.from({ length: 130 }, () => [
+        Math.floor(rng() * W),
+        Math.floor(rng() * 230),
+        rng() * 6.28,
+      ]);
+      const SNOW = [
+        { count: 90, size: 1, speed: 14 },
+        { count: 46, size: 2, speed: 26 },
+        { count: 18, size: 3, speed: 46 },
+      ].map((layer) => ({
+        size: layer.size,
+        speed: layer.speed,
+        pts: Array.from({ length: layer.count }, () => [rng() * W, rng() * H, rng() * 6.28]),
+      }));
+      const GLINT = Array.from({ length: 50 }, () => [
+        Math.floor(rng() * W),
+        326 + Math.floor(rng() * (H - 326)),
+      ]);
+      const TIERS = [
+        [296, 96, 206],
+        [236, 78, 150],
+        [182, 60, 98],
+        [134, 42, 52],
+      ];
+      const BALLS = [];
+      TIERS.forEach(([b, hw, top], i) => {
+        [-1, 0, 1].forEach((f, j) => {
+          BALLS.push([
+            CX + f * hw * 0.6,
+            top + (b - top) * (0.5 + 0.1 * ((i + j) % 2)),
+            (i * 3 + j) * 0.15,
+          ]);
+        });
+      });
+      const GIFTS = [
+        [CX - 70, 28, 22, 0.95],
+        [CX - 38, 20, 30, 0.55],
+        [CX + 46, 30, 20, 0.12],
+        [CX + 80, 22, 26, 0.75],
+      ];
+      const BURSTS = [
+        [0.2, 70, 96, 0.0],
+        [0.8, 205, 70, 0.58],
+        [1.5, 305, 118, 0.12],
+        [2.3, 140, 60, 0.85],
+        [3.0, 255, 92, 0.35],
+        [3.7, 330, 70, 0.7],
+        [4.4, 60, 120, 0.5],
+        [5.1, 190, 110, 0.05],
+      ];
+      const DIRS = Array.from({ length: 48 }, () => {
+        const dx = gauss();
+        const dy = gauss();
+        const len = Math.hypot(dx, dy) || 1;
+        const mag = 0.5 + rng() * 0.5;
+        return [(dx / len) * mag, (dy / len) * mag];
+      });
+
+      // Offscreen scene canvas matching 360x352
+      const off = document.createElement("canvas");
+      off.width = W;
+      off.height = H;
+      const ox = off.getContext("2d", { willReadFrequently: true });
+
+      // Glow buffer for soft additive bloom behind ASCII glyphs
+      const glowCanvas = document.createElement("canvas");
+      const gx = glowCanvas.getContext("2d");
+
+      // Primitive helpers mirroring newyear.py's Canvas class
+      const C = {
+        clear() {
+          ox.globalCompositeOperation = "source-over";
+          ox.fillStyle = "#010208";
+          ox.fillRect(0, 0, W, H);
+        },
+        disc(x, y, r, col, a = 1) {
+          if (r <= 0 || a <= 0) return;
+          ox.globalCompositeOperation = "source-over";
+          ox.fillStyle = rgbStr(col, a);
+          ox.beginPath();
+          ox.arc(x, y, r, 0, Math.PI * 2);
+          ox.fill();
+        },
+        glow(x, y, r, col, a = 1) {
+          if (r <= 0 || a <= 0) return;
+          ox.save();
+          ox.globalCompositeOperation = "lighter";
+          const g = ox.createRadialGradient(x, y, 0, x, y, r);
+          g.addColorStop(0, rgbStr(col, Math.min(1, a)));
+          g.addColorStop(0.35, rgbStr(col, Math.min(1, a * 0.45)));
+          g.addColorStop(1, rgbStr(col, 0));
+          ox.fillStyle = g;
+          ox.beginPath();
+          ox.arc(x, y, r, 0, Math.PI * 2);
+          ox.fill();
+          ox.restore();
+        },
+        ellipse(x, y, rx, ry, col, a = 1) {
+          if (rx <= 0 || ry <= 0 || a <= 0) return;
+          ox.globalCompositeOperation = "source-over";
+          ox.fillStyle = rgbStr(col, a);
+          ox.beginPath();
+          ox.ellipse(x, y, rx, ry, 0, 0, Math.PI * 2);
+          ox.fill();
+        },
+        rect(x0, y0, x1, y1, col, a = 1, r = 0) {
+          if (a <= 0) return;
+          const w = x1 - x0;
+          const h = y1 - y0;
+          ox.globalCompositeOperation = "source-over";
+          ox.fillStyle = rgbStr(col, a);
+          if (r > 0 && ox.roundRect) {
+            ox.beginPath();
+            ox.roundRect(x0, y0, w, h, r);
+            ox.fill();
+          } else {
+            ox.fillRect(x0, y0, w, h);
+          }
+        },
+        poly(pts, col, a = 1) {
+          if (!pts.length || a <= 0) return;
+          ox.globalCompositeOperation = "source-over";
+          ox.fillStyle = rgbStr(col, a);
+          ox.beginPath();
+          ox.moveTo(pts[0][0], pts[0][1]);
+          for (let i = 1; i < pts.length; i++) ox.lineTo(pts[i][0], pts[i][1]);
+          ox.closePath();
+          ox.fill();
+        },
+        line(pts, col, w = 1, a = 1) {
+          if (pts.length < 2 || a <= 0) return;
+          ox.globalCompositeOperation = "source-over";
+          ox.strokeStyle = rgbStr(col, a);
+          ox.lineWidth = w;
+          ox.lineCap = "round";
+          ox.lineJoin = "round";
+          ox.beginPath();
+          ox.moveTo(pts[0][0], pts[0][1]);
+          for (let i = 1; i < pts.length; i++) ox.lineTo(pts[i][0], pts[i][1]);
+          ox.stroke();
+        },
+        addDot(x, y, size, col, a = 1) {
+          if (a <= 0) return;
+          ox.globalCompositeOperation = "lighter";
+          ox.fillStyle = rgbStr(col, a);
+          ox.fillRect(x, y, size, size);
+        },
+        text(x, y, str, size, col, a = 1) {
+          if (size <= 1 || a <= 0) return;
+          ox.globalCompositeOperation = "source-over";
+          ox.fillStyle = rgbStr(col, a);
+          ox.font = `900 ${Math.round(size)}px "Segoe UI", system-ui, Arial, sans-serif`;
+          ox.textAlign = "center";
+          ox.textBaseline = "middle";
+          ox.fillText(str, x, y);
+        },
+      };
+
+      function drawSky(t, k) {
+        C.clear();
+        for (let i = 0; i < STARS.length; i++) {
+          const [sx, sy, ph] = STARS[i];
+          const tw = (0.45 + 0.55 * Math.sin(t * 2 + ph)) * k;
+          C.addDot(sx, sy, tw > 0.72 ? 2 : 1, [0.95, 0.96, 1.0], tw * 0.95);
+        }
+        C.disc(44, 66, 15, [1, 0.96, 0.82], k);
+        C.glow(44, 66, 26, [0.9, 0.9, 1.0], 0.42 * k);
+      }
+
+      function drawYear(k) {
+        const isNew = k >= 0.55;
+        const txt = isNew ? "2027" : "2026";
+        const col = isNew ? GOLD : [0.55, 0.62, 0.85];
+        const pop = Math.exp(-Math.pow((k - 0.55) / 0.05, 2));
+        const a = smooth(k * 4);
+        C.glow(275, 56, 48, col, (0.28 + 0.38 * pop) * a);
+        C.text(275 + 4 * pop, 56, txt, 46 + 4 * pop, col, a);
+      }
+
+      function drawHill(y0, amp, f, ph, col, rise) {
+        const pts = [];
+        for (let x = 0; x <= W + 8; x += 8) {
+          pts.push([x, y0 + rise + amp * Math.sin(x * f + ph)]);
+        }
+        pts.push([W + 8, H], [0, H]);
+        C.poly(pts, col);
+      }
+
+      function drawFarHill(k) {
+        drawHill(304, 6, 0.017, 1.0, [0.07, 0.1, 0.28], (1 - k) * 70);
+      }
+
+      function drawNearHill(t, k) {
+        drawHill(318, 4, 0.026, 0.0, [0.24, 0.32, 0.56], (1 - k) * 70);
+        for (let i = 0; i < GLINT.length; i++) {
+          const [gx0, gy0] = GLINT[i];
+          if (Math.sin(t * 3 + gx0 * 0.7) > 0.85) {
+            C.addDot(gx0, gy0, 2, [0.92, 0.96, 1.0], 0.9 * k);
+          }
+        }
+      }
+
+      function drawSnow(t, k) {
+        for (let l = 0; l < SNOW.length; l++) {
+          const { pts, size, speed } = SNOW[l];
+          for (let i = 0; i < pts.length; i++) {
+            const [px, py, ph] = pts[i];
+            const x = ((px + 12 * Math.sin(t * 0.8 + ph)) % W + W) % W;
+            const y = ((py + t * speed) % H + H) % H;
+            C.addDot(x, y, size, [0.9, 0.95, 1.0], 0.85 * k);
+          }
+        }
+      }
+
+      function drawTier(i, k, t) {
+        const [base, hw, top] = TIERS[i];
+        const s = back(k * 4.4 - i * 0.95);
+        if (s <= 0) return;
+        const w = hw * s;
+        const h = (base - top) * s;
+        const apex = [CX + 1.2 * Math.sin(t * 1.1 + i * 0.5), base - h];
+        const edge = [];
+        for (let j = 0; j < 11; j++) {
+          edge.push([CX + w - (j * w) / 5, base + (j % 2 ? 8 * s : 0)]);
+        }
+        C.poly([apex, ...edge], [GREEN[0], GREEN[1] + 0.03 * i, GREEN[2]]);
+        C.poly([apex, edge[0], [CX, base + 4 * s]], [0, 0.1, 0.04], 0.45);
+        C.poly([apex, [CX - w, base], [CX - w * 0.35, base]], [0.35, 0.85, 0.45], 0.25);
+        C.line(edge, [0, 0.05, 0.02], 3);
+        C.line([apex, [CX - w * 0.55, base - h * 0.45]], [0.95, 0.97, 1], 2.2, 0.85);
+      }
+
+      function drawTree(t, k) {
+        C.rect(CX - 11, 292, CX + 11, 312, [0.48, 0.27, 0.11]);
+        C.glow(CX, 170, 92, [0.05, 0.34, 0.14], k * 0.45);
+        for (let i = 0; i < 4; i++) drawTier(i, k, t);
+      }
+
+      function drawGarland(t, k) {
+        let n = 0;
+        for (const [base, hw, top] of TIERS) {
+          const y0 = top + (base - top) * 0.72;
+          for (let j = 0; j < 9; j++) {
+            const s = j / 8;
+            n += 1;
+            if (n > k * 36) return;
+            const x = CX + hw * 0.72 * (2 * s - 1);
+            const y = y0 + 10 * Math.sin(Math.PI * s);
+            const lit = 0.55 + 0.45 * Math.sin(t * 5 + n * 1.7);
+            C.glow(x, y, 8, hsv(n * 0.137 + t * 0.2, 0.85, 1), lit * 1.0);
+            C.disc(x, y, 2.6, WHITE, 0.45 + 0.55 * lit);
+          }
+        }
+      }
+
+      function drawBaubles(t, k) {
+        BALLS.forEach(([x, y, hue], n) => {
+          const s = back(k * 1.6 - n * 0.06);
+          if (s <= 0.05) return;
+          const r = 6.5 * s;
+          const col = hsv(hue + t * 0.05, 0.88, 1);
+          C.line(
+            [
+              [x, y - r - 5],
+              [x, y - r],
+            ],
+            GOLD,
+            1
+          );
+          C.disc(x, y + 3 * (1 - s), r, col);
+          C.disc(x - r * 0.35, y - r * 0.3, r * 0.28, WHITE, 0.9);
+        });
+      }
+
+      function drawStar(t, k) {
+        const s = back(k * 2 - 0.2);
+        const pulse = 0.8 + 0.2 * Math.sin(t * 4);
+        if (s <= 0) return;
+        const pts = [];
+        for (let i = 0; i < 10; i++) {
+          const r = (i % 2 === 0 ? 16 : 7) * s;
+          const a = (i * Math.PI) / 5 + t * 0.3;
+          pts.push([CX + r * Math.sin(a), 40 - r * Math.cos(a)]);
+        }
+        C.poly(pts, GOLD);
+        C.glow(CX, 40, 28, GOLD, 0.85 * pulse * Math.min(1, k * 2));
+        for (let j = 0; j < 8; j++) {
+          const a = (j * Math.PI) / 4 + t * 0.4;
+          C.line(
+            [
+              [CX, 40],
+              [CX + 38 * pulse * Math.cos(a), 40 + 38 * pulse * Math.sin(a)],
+            ],
+            GOLD,
+            1.2,
+            0.55 * Math.min(1, k * 2)
+          );
+        }
+      }
+
+      function drawGifts(k) {
+        GIFTS.forEach(([x, w, h, hue], n) => {
+          const s = back(k * 1.5 - n * 0.25);
+          if (s <= 0) return;
+          const y1 = 316 - 8 * (1 - s);
+          const y0 = 316 - h * s - 8 * (1 - s);
+          C.rect(x - w / 2, y0, x + w / 2, y1, hsv(hue, 0.82, 0.95));
+          C.rect(x - 2, y0, x + 2, y1, GOLD);
+          C.rect(x - w / 2, (y0 + y1) / 2 - 2, x + w / 2, (y0 + y1) / 2 + 2, GOLD);
+          C.ellipse(x - 5, y0 - 3, 5, 3.5, GOLD);
+          C.ellipse(x + 5, y0 - 3, 5, 3.5, GOLD);
+        });
+      }
+
+      function drawDecor(t) {
+        drawTree(t, 1);
+        drawGarland(t, 1);
+        drawBaubles(t, 1);
+        drawStar(t, 1);
+        drawGifts(1);
+      }
+
+      function route(p) {
+        return [
+          -80 + 520 * p,
+          78 - 28 * Math.sin(Math.PI * Math.min(1, p * 1.04)) + 5 * Math.sin(p * 16),
+        ];
+      }
+
+      function drawReindeer(x, y, ph, nose, k = 1.5) {
+        const g = [1.0, 0.72, 0.3];
+        const q = (dx, dy) => [x + dx * k, y + dy * k];
+        C.ellipse(...q(0, 0), 12 * k, 6 * k, g);
+        C.ellipse(...q(12, -7), 5 * k, 4 * k, g);
+        C.line([q(9, -3), q(12, -7)], g, 3 * k);
+        C.line([q(13, -10), q(10, -17), q(13, -21)], g, k);
+        C.line([q(10, -17), q(6, -19)], g, k);
+        [
+          [-8, 0],
+          [-5, 1.6],
+          [6, 3.2],
+          [9, 4.7],
+        ].forEach(([d, off]) => {
+          const a = Math.sin(ph * 9 + off) * 0.7;
+          C.line([q(d, 3), q(d + 8 * Math.sin(a), 10 + 3 * Math.cos(a))], g, 2 * k);
+        });
+        if (nose) {
+          C.glow(...q(17, -6), 11, [1, 0.12, 0.12], 1.1);
+          C.disc(...q(17, -6), 2.3 * k, [1, 0.25, 0.25]);
+        }
+      }
+
+      function drawSled(x, y, k = 1.5) {
+        const q = (dx, dy) => [x + dx * k, y + dy * k];
+        C.poly([q(-26, -8), q(22, -8), q(28, -18), q(20, -4), q(14, 4), q(-22, 4)], RED);
+        C.line([q(-26, 9), q(20, 9), q(30, 0)], GOLD, 2 * k);
+        C.ellipse(...q(-12, -14), 9 * k, 8 * k, [0.95, 0.75, 0.4]);
+        C.ellipse(...q(8, -17), 6 * k, 6 * k, WHITE);
+        C.poly([q(3, -20), q(13, -20), q(14, -31)], RED);
+        C.disc(...q(14, -31), 2.2 * k, WHITE);
+      }
+
+      function drawFlight(t, p) {
+        const [x, y] = route(p);
+        for (let r = 0; r < 3; r++) {
+          drawReindeer(x - r * 46, y + 4 * Math.sin(t * 6 + r), t + r, r === 0);
+        }
+        C.line(
+          [
+            [x - 120, y - 3],
+            [x - 20, y - 3],
+          ],
+          GOLD,
+          1.2,
+          0.75
+        );
+        drawSled(x - 190, y);
+        for (let j = 0; j < 36; j++) {
+          const [tx, ty] = route(Math.max(0, p - j * 0.006));
+          C.glow(tx - 215, ty + 6 + 3 * Math.sin(j), 7, hsv(j * 0.03 + t, 0.7, 1), (1 - j / 36) * 0.85);
+        }
+      }
+
+      function drawSanta(t, x, walk) {
+        const y = GY + 6;
+        const sw = Math.sin(t * 7) * walk;
+        const wv = Math.sin(t * 5);
+        [
+          [-13, sw],
+          [13, -sw],
+        ].forEach(([d, s]) => {
+          C.rect(x + d - 8, y - 62, x + d + 8, y - 8, COAT, 1, 4);
+          C.ellipse(x + d + 4 * s, y - 6, 12, 6, [0.5, 0.32, 0.25]);
+        });
+        C.ellipse(x, y - 92, 36, 50, COAT);
+        C.ellipse(x + 12, y - 88, 22, 44, [0.35, 0.02, 0.05], 0.5);
+        C.ellipse(x, y - 52, 38, 8, WHITE);
+        C.rect(x - 36, y - 82, x + 36, y - 70, [0.3, 0.24, 0.24]);
+        C.rect(x - 8, y - 84, x + 8, y - 68, GOLD);
+        C.rect(x - 4, y - 80, x + 4, y - 72, [0.2, 0.15, 0.1]);
+        C.rect(x - 4, y - 130, x + 4, y - 86, WHITE, 0.9);
+        const hx = x - 60 + 6 * wv;
+        const hy = y - 140 - 8 * wv;
+        C.line(
+          [
+            [x - 30, y - 118],
+            [x - 54, y - 102],
+            [hx, hy],
+          ],
+          COAT,
+          14
+        );
+        C.disc(hx, hy - 4, 8, WHITE);
+        C.line(
+          [
+            [x + 30, y - 118],
+            [x + 42, y - 92],
+            [x + 36, y - 66],
+          ],
+          COAT,
+          14
+        );
+        C.disc(x + 36, y - 62, 8, WHITE);
+        C.disc(x, y - 142, 17, [1.0, 0.76, 0.66]);
+        C.ellipse(x, y - 129, 21, 22, WHITE);
+        C.ellipse(x - 8, y - 137, 9, 4.5, WHITE);
+        C.ellipse(x + 8, y - 137, 9, 4.5, WHITE);
+        C.disc(x, y - 142, 4, [1, 0.55, 0.55]);
+        C.disc(x - 6, y - 149, 1.8, [0.1, 0.08, 0.1]);
+        C.disc(x + 6, y - 149, 1.8, [0.1, 0.08, 0.1]);
+        const sway = 3 * Math.sin(t * 4);
+        C.poly(
+          [
+            [x - 19, y - 157],
+            [x + 19, y - 157],
+            [x + 8, y - 196],
+            [x - 6, y - 196],
+          ],
+          COAT
+        );
+        C.line(
+          [
+            [x + 2, y - 196],
+            [x + 20 + sway, y - 196],
+            [x + 26 + sway * 1.5, y - 182],
+          ],
+          COAT,
+          9
+        );
+        C.disc(x + 27 + sway * 1.5, y - 179, 6, WHITE);
+        C.rect(x - 22, y - 163, x + 22, y - 152, WHITE, 1, 5);
+      }
+
+      function drawFireworks(tLocal) {
+        for (const [t0, bx, by, hue] of BURSTS) {
+          const tau = tLocal - t0;
+          if (tau > -0.5 && tau < 0) {
+            const ry = GY - (GY - by) * smooth((tau + 0.5) / 0.5);
+            C.line(
+              [
+                [bx, ry],
+                [bx, ry + 18],
+              ],
+              WHITE,
+              2,
+              0.9
+            );
+            C.glow(bx, ry, 8, GOLD, 1.0);
+          } else if (tau >= 0 && tau < 2.6) {
+            const fade = Math.pow(1 - tau / 2.6, 1.2);
+            C.glow(bx, by, 48, hsv(hue, 0.55, 1), Math.max(0, 1 - tau * 3));
+            for (let j = 0; j < DIRS.length; j++) {
+              const [dx, dy] = DIRS[j];
+              const x = bx + dx * tau * 84;
+              const y = by + dy * tau * 84 + 50 * tau * tau;
+              const tx = bx + dx * (tau - 0.07) * 84;
+              const ty = by + dy * (tau - 0.07) * 84 + 50 * (tau - 0.07) * (tau - 0.07);
+              const col = hsv(hue + j * 0.004, 0.78, 1);
+              C.line(
+                [
+                  [tx, ty],
+                  [x, y],
+                ],
+                col,
+                2,
+                0.75 * fade
+              );
+              C.disc(x, y, 3.0, col, fade);
+              C.glow(x, y, 6.5, col, 0.7 * fade);
+            }
+          }
+        }
+      }
+
+      function drawWish(t, k) {
+        const lines = [
+          ["С НОВЫМ", 22, 20, 233, 14, 0],
+          ["ГОДОМ!", 92, 22, 232, 17, 0.8],
+        ];
+        for (const [text, y, size, x0, dx, delay] of lines) {
+          for (let i = 0; i < text.length; i++) {
+            const ch = text[i];
+            if (ch === " ") continue;
+            const s = back(k * 3 - i * 0.18 - delay);
+            if (s > 0.05) {
+              const col = hsv(0.12 + 0.1 * Math.sin(t * 2 + i), 0.5, 1);
+              C.glow(x0 + i * dx, y, 12, col, 0.45 * s);
+              C.text(x0 + i * dx, y, ch, size * s, col);
+            }
+          }
+        }
+      }
+
+      const SCENES = [
+        {
+          name: "NIGHT · 2026 → 2027",
+          dur: 4,
+          render(t, u) {
+            drawSky(t, smooth(u * 2));
+            drawYear(u);
+            drawFarHill(smooth(u * 1.6));
+            drawNearHill(t, smooth(u * 1.6));
+            drawSnow(t, smooth(u * 1.6));
+          },
+        },
+        {
+          name: "GROWING CHRISTMAS TREE",
+          dur: 6,
+          render(t, u) {
+            drawSky(t, 1);
+            drawYear(1);
+            drawFarHill(1);
+            drawTree(t, u);
+            drawNearHill(t, 1);
+            drawSnow(t, 1);
+          },
+        },
+        {
+          name: "LIGHTS, BAUBLES & GIFTS",
+          dur: 6,
+          render(t, u) {
+            drawSky(t, 1);
+            drawYear(1);
+            drawFarHill(1);
+            drawTree(t, 1);
+            drawGarland(t, Math.min(1, u * 1.4));
+            drawBaubles(t, smooth((u - 0.25) * 1.6));
+            drawStar(t, smooth((u - 0.5) * 2.5));
+            drawGifts(smooth((u - 0.65) * 3));
+            drawNearHill(t, 1);
+            drawSnow(t, 1);
+          },
+        },
+        {
+          name: "SANTA'S SLEIGH FLIGHT",
+          dur: 5,
+          render(t, u) {
+            drawSky(t, 1);
+            drawYear(1);
+            drawFarHill(1);
+            drawDecor(t);
+            drawFlight(t, u);
+            drawNearHill(t, 1);
+            drawSnow(t, 1);
+          },
+        },
+        {
+          name: "SANTA · HO HO HO!",
+          dur: 6,
+          render(t, u) {
+            drawSky(t, 1);
+            drawYear(1);
+            drawFarHill(1);
+            drawDecor(t);
+            const x = 290 + 140 * (1 - smooth(u * 1.8));
+            drawSanta(t, x, u < 0.55 ? 1 : 0);
+            if (u > 0.55) {
+              const k = back((u - 0.55) * 4);
+              C.glow(275, 92, 38, GOLD, 0.3 * k);
+              C.text(275, 92, "HO HO HO!", 18 * k + 1, GOLD);
+            }
+            drawNearHill(t, 1);
+            drawSnow(t, 1);
+          },
+        },
+        {
+          name: "FINALE · FIREWORKS & С НОВЫМ ГОДОМ!",
+          dur: 7,
+          render(t, u) {
+            drawSky(t, 1);
+            drawYear(1);
+            drawFarHill(1);
+            drawDecor(t);
+            drawSanta(t, 290, 0);
+            drawFireworks(u * 7);
+            drawWish(t, smooth(u * 1.5));
+            drawNearHill(t, 1);
+            drawSnow(t, 1);
+          },
+        },
+      ];
+
+      const SCENE_STARTS = [];
+      let TOTAL_DUR = 0;
+      for (const sc of SCENES) {
+        SCENE_STARTS.push(TOTAL_DUR);
+        TOTAL_DUR += sc.dur;
+      }
+
+      // Main display canvas & ASCII sampling
+      const stage = document.getElementById("stage");
+      const ctx = stage.getContext("2d");
+      const sceneLabel = document.getElementById("sceneLabel");
+      const playPauseBtn = document.getElementById("playPause");
+      const replayBtn = document.getElementById("replay");
+      const dotsEl = document.getElementById("dots");
+
+      let paused = false;
+      let elapsed = 0;
+      let lastTs = performance.now();
+      let cols = 120;
+      let rows = 70;
+      let drawX = 0;
+      let drawY = 0;
+      let drawW = 0;
+      let drawH = 0;
+      let cellW = 8;
+      let cellH = 12;
+
+      const dotButtons = SCENES.map((sc, idx) => {
+        const d = document.createElement("div");
+        d.className = "dot";
+        d.title = sc.name;
+        d.addEventListener("click", () => {
+          elapsed = SCENE_STARTS[idx];
+          paused = false;
+          playPauseBtn.textContent = "Pause";
+        });
+        dotsEl.appendChild(d);
+        return d;
+      });
+
+      function resize() {
+        const dpr = Math.min(window.devicePixelRatio || 1, 2);
+        const vw = window.innerWidth;
+        const vh = window.innerHeight;
+        stage.width = Math.floor(vw * dpr);
+        stage.height = Math.floor(vh * dpr);
+        ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+
+        const padTop = 50;
+        const padBottom = 56;
+        const availW = Math.max(240, vw - 24);
+        const availH = Math.max(220, vh - padTop - padBottom);
+        const aspect = W / H;
+
+        if (availW / availH > aspect) {
+          drawH = availH;
+          drawW = drawH * aspect;
+        } else {
+          drawW = availW;
+          drawH = drawW / aspect;
+        }
+        drawX = (vw - drawW) * 0.5;
+        drawY = padTop + (availH - drawH) * 0.5;
+
+        // Crisp readable monospace ASCII grid scaled for desktop & mobile
+        const targetCell = vw < 560 ? 5.8 : 7.0;
+        cols = Math.max(52, Math.min(132, Math.floor(drawW / targetCell)));
+        cellW = drawW / cols;
+        cellH = cellW * 1.48;
+        rows = Math.max(36, Math.floor(drawH / cellH));
+        drawH = rows * cellH;
+        drawY = padTop + (availH - drawH) * 0.5;
+
+        glowCanvas.width = cols;
+        glowCanvas.height = rows;
+      }
+
+      window.addEventListener("resize", resize);
+      resize();
+
+      playPauseBtn.addEventListener("click", () => {
+        paused = !paused;
+        playPauseBtn.textContent = paused ? "Play" : "Pause";
+        playPauseBtn.classList.toggle("active", paused);
+      });
+
+      replayBtn.addEventListener("click", () => {
+        elapsed = 0;
+        paused = false;
+        playPauseBtn.textContent = "Pause";
+        playPauseBtn.classList.remove("active");
+      });
+
+      // Allow keyboard shortcuts (Space = pause, R = replay)
+      window.addEventListener("keydown", (e) => {
+        if (e.code === "Space") {
+          e.preventDefault();
+          playPauseBtn.click();
+        } else if (e.key === "r" || e.key === "R") {
+          replayBtn.click();
+        }
+      });
+
+      function renderAsciiFrame(sceneIdx, t, u) {
+        const vw = window.innerWidth;
+        const vh = window.innerHeight;
+
+        SCENES[sceneIdx].render(t, u);
+
+        // Soft glowing backdrop pass from downscaled scene buffer
+        gx.clearRect(0, 0, cols, rows);
+        gx.drawImage(off, 0, 0, cols, rows);
+        const pixels = gx.getImageData(0, 0, cols, rows).data;
+
+        ctx.fillStyle = "#03040c";
+        ctx.fillRect(0, 0, vw, vh);
+
+        // Subtle luminous frame aura behind the ASCII artwork
+        ctx.save();
+        ctx.globalAlpha = 0.5;
+        ctx.filter = "blur(18px)";
+        ctx.drawImage(glowCanvas, drawX, drawY, drawW, drawH);
+        ctx.restore();
+
+        // Crisp faint original image underneath to keep "2027" & Russian wish crystal clear
+        ctx.save();
+        ctx.globalAlpha = sceneIdx === 5 ? 0.24 : 0.14;
+        ctx.drawImage(off, drawX, drawY, drawW, drawH);
+        ctx.restore();
+
+        const fontSize = Math.max(5.5, Math.min(13, cellH * 0.96));
+        ctx.font = `700 ${fontSize.toFixed(1)}px Consolas, "Courier New", ui-monospace, monospace`;
+        ctx.textAlign = "center";
+        ctx.textBaseline = "middle";
+
+        const maxCharIdx = CHARS.length - 1;
+        for (let r = 0; r < rows; r++) {
+          const cy = drawY + r * cellH + cellH * 0.52;
+          for (let c = 0; c < cols; c++) {
+            const p = (r * cols + c) * 4;
+            const red = pixels[p];
+            const grn = pixels[p + 1];
+            const blu = pixels[p + 2];
+            const lum = (0.299 * red + 0.587 * grn + 0.114 * blu) / 255;
+            if (lum < 0.045) continue;
+
+            const ci = Math.min(maxCharIdx, Math.max(1, Math.round(lum * maxCharIdx)));
+            const ch = CHARS[ci];
+            const boost = 1.12;
+            const rr = Math.min(255, Math.round(red * boost));
+            const gg = Math.min(255, Math.round(grn * boost));
+            const bb = Math.min(255, Math.round(blu * boost));
+            ctx.fillStyle = `rgb(${rr},${gg},${bb})`;
+            ctx.fillText(ch, drawX + c * cellW + cellW * 0.5, cy);
+          }
+        }
+      }
+
+      function tick(ts) {
+        const dt = Math.min(0.05, (ts - lastTs) / 1000);
+        lastTs = ts;
+        if (!paused) {
+          elapsed = (elapsed + dt) % TOTAL_DUR;
+        }
+
+        let sceneIdx = 0;
+        let rem = elapsed;
+        for (let i = 0; i < SCENES.length; i++) {
+          if (rem < SCENES[i].dur || i === SCENES.length - 1) {
+            sceneIdx = i;
+            break;
+          }
+          rem -= SCENES[i].dur;
+        }
+        const u = clamp(rem / SCENES[sceneIdx].dur, 0, 1);
+
+        sceneLabel.textContent = SCENES[sceneIdx].name;
+        dotButtons.forEach((btn, idx) => btn.classList.toggle("active", idx === sceneIdx));
+
+        renderAsciiFrame(sceneIdx, elapsed, u);
+        requestAnimationFrame(tick);
+      }
+
+      // Expose jump helper for deterministic screenshot verification
+      window.__jumpToScene = (idx, u = 0.6) => {
+        const clampedIdx = clamp(idx, 0, SCENES.length - 1);
+        elapsed = SCENE_STARTS[clampedIdx] + SCENES[clampedIdx].dur * clamp(u, 0, 1);
+        paused = true;
+        playPauseBtn.textContent = "Play";
+        renderAsciiFrame(clampedIdx, elapsed, clamp(u, 0, 1));
+      };
+
+      requestAnimationFrame(tick);
+    </script>
+  </body>
+</html>
